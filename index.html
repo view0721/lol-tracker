@@ -1,1 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>정글 일지</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0e8;--ink:#17221d;--mute:#5d6b62;--card:#f8f9f4;--line:#d3d8cb;--good:#2f6b46;--bad:#b4543a;--goal:#c58a1c;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121a16;--ink:#e6eadf;--mute:#93a198;--card:#1a251f;--line:#2b3a31;--good:#6fbf8a;--bad:#e08a6e;--goal:#e0b050;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 "Noto Sans KR",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 16px 56px}
+h1{font-size:28px;margin:0}
+h2{font-size:17px;margin:34px 0 12px}
+.sub{color:var(--mute);margin:4px 0 0}
+.goals{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.goal{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.goal b{display:block;font-size:30px;line-height:1.2}
+.goal span{color:var(--mute);font-size:13px}
+.ok{color:var(--good)}.no{color:var(--bad)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.chart p{margin:0 0 4px;font-size:13px;color:var(--mute)}
+svg{width:100%;height:auto;display:block}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:14px}
+th,td{padding:9px 12px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th{color:var(--mute);font-weight:500;border-bottom:1px solid var(--line)}
+tr+tr td{border-top:1px solid var(--line)}
+.w{color:var(--good);font-weight:700}.l{color:var(--bad);font-weight:700}
+#msg{color:var(--mute);padding:24px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>정글 일지</h1>
+  <p class="sub" id="who"></p>
+  <div id="msg">불러오는 중…</div>
+  <div id="app" hidden>
+    <h2>최근 10판 평균과 목표</h2>
+    <div class="goals" id="goals"></div>
+    <h2>경기별 추이</h2>
+    <div class="charts" id="charts"></div>
+    <h2>최근 경기</h2>
+    <div class="wrap"><table><thead><tr><th>날짜</th><th>챔피언</th><th>결과</th><th>KDA</th><th>킬 관여</th><th>분당 CS</th><th>시야</th><th>가한 피해</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+</main>
+<script>
+// 목표 수치: 여기서 바꾸면 돼요
+const GOALS={kp:45,csm:6,deaths:5};
+const $=id=>document.getElementById(id);
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
 
+function spark(vals,goal,higherBetter){
+  const W=300,H=96,P=8;
+  const all=vals.concat(goal);
+  let lo=Math.min(...all),hi=Math.max(...all);
+  if(hi===lo){hi+=1;lo-=1}
+  const x=i=>P+(vals.length>1?i*(W-2*P)/(vals.length-1):(W-2*P)/2);
+  const y=v=>H-P-(v-lo)/(hi-lo)*(H-2*P);
+  const pts=vals.map((v,i)=>x(i)+","+y(v)).join(" ");
+  const dots=vals.map((v,i)=>{
+    const good=higherBetter?v>=goal:v<=goal;
+    return `<circle cx="${x(i)}" cy="${y(v)}" r="3.2" fill="${good?'var(--good)':'var(--bad)'}"/>`}).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="추이 그래프">
+    <line x1="${P}" x2="${W-P}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--goal)" stroke-dasharray="4 4"/>
+    <polyline points="${pts}" fill="none" stroke="var(--mute)" stroke-width="1.5"/>${dots}</svg>`;
+}
+
+function render(data){
+  const ms=data.matches||[];
+  $("who").textContent=data.player+(data.updated?" · 업데이트 "+new Date(data.updated).toLocaleString("ko-KR"):"");
+  if(!ms.length){$("msg").textContent="아직 데이터가 없어요. GitHub의 Actions 탭에서 update-stats를 한 번 실행해보세요.";return}
+  $("msg").hidden=true;$("app").hidden=false;
+
+  const r10=ms.slice(0,10);
+  const kp=avg(r10.map(m=>m.kp)),csm=avg(r10.map(m=>m.csm)),dth=avg(r10.map(m=>m.d));
+  const items=[
+    ["킬 관여율",kp.toFixed(0)+"%","목표 "+GOALS.kp+"% 이상",kp>=GOALS.kp],
+    ["분당 CS",csm.toFixed(1),"목표 "+GOALS.csm+" 이상",csm>=GOALS.csm],
+    ["경기당 데스",dth.toFixed(1),"목표 "+GOALS.deaths+" 이하",dth<=GOALS.deaths]];
+  $("goals").innerHTML=items.map(i=>`<div class="goal"><span>${i[0]}</span><b class="${i[3]?'ok':'no'}">${i[1]}</b><span>${i[2]} · ${i[3]?'달성':'미달'}</span></div>`).join("");
+
+  const old=ms.slice(0,20).reverse();
+  const c=[["킬 관여율(%)",old.map(m=>m.kp),GOALS.kp,true],["분당 CS",old.map(m=>m.csm),GOALS.csm,true],["데스",old.map(m=>m.d),GOALS.deaths,false]];
+  $("charts").innerHTML=c.map(v=>`<div class="chart"><p>${v[0]} · 점선이 목표</p>${spark(v[1],v[2],v[3])}</div>`).join("");
+
+  $("rows").innerHTML=ms.slice(0,20).map(m=>{
+    const d=new Date(m.start);
+    return `<tr><td>${d.getMonth()+1}/${d.getDate()}</td><td>${m.champ}</td><td class="${m.win?'w':'l'}">${m.win?'승':'패'}</td><td>${m.k}/${m.d}/${m.a}</td><td>${m.kp}%</td><td>${m.csm}</td><td>${m.vision}</td><td>${m.dmg.toLocaleString()}</td></tr>`}).join("");
+}
+
+fetch("data/matches.json?t="+Date.now()).then(r=>r.json()).then(render)
+  .catch(()=>{$("msg").textContent="데이터를 불러오지 못했어요. 페이지를 새로고침해보세요."});
+</script>
+</body>
+</html>
